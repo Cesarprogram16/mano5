@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>Corazón de Puntitos Pequeños 💗✨</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/handpose@latest"></script>
+  <style>
+    body, html {
+      margin: 0; padding: 0;
+      height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 25%, #2a003e, #000);
+      font-family: 'Segoe UI', sans-serif;
+      color: #ffb6c1;
+      touch-action: none;
+    }
+    h1 {
+      position: absolute;
+      top: 20px; left: 0; right: 0;
+      text-align: center;
+      font-size: 2.6rem;
+      margin: 0;
+      text-shadow: 0 0 35px #ff69b4, 0 0 70px #ff1493;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .container {
+      position: relative;
+      width: 100%; height: 100%;
+    }
+    #video { display: none; }
+    #canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+    }
+    #info {
+      position: absolute;
+      bottom: 30px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255,105,180,0.3);
+      backdrop-filter: blur(15px);
+      padding: 16px 40px;
+      border-radius: 80px;
+      font-size: 1.3rem;
+      z-index: 10;
+      box-shadow: 0 10px 40px rgba(255,20,147,0.5);
+    }
+    .particle {
+      position: absolute;
+      width: 4px; height: 4px;
+      background: #ff69b4;
+      border-radius: 50%;
+      pointer-events: none;
+      box-shadow: 0 0 15px #ff85c0;
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Corazón de Puntitos Pequeños 💗</h1>
+
+<div class="container">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+  <div id="info">Toca la pantalla para activar sonido y mueve tu mano ✋🌸</div>
+</div>
+
+<!-- AUDIO: Asegúrate que corazon.mp3 esté en la misma carpeta -->
+<audio id="heartbeat" loop preload="auto">
+  <source src="corazon.mp3" type="audio/mpeg">
+  Tu navegador no soporta audio.
+</audio>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+const audio = document.getElementById('heartbeat');
+
+let model = null;
+let size = 1.0;
+let targetSize = 1.0;
+let prevDistance = null;
+let frameSkip = 0;
+
+const pinks = [
+  '#ffc0cb', '#ffb6c1', '#ff69b4', '#ff85c0', '#ff1493', '#db7093',
+  '#f8bbd0', '#f48fb1', '#ec407a', '#e91e63'
+];
+
+async function setupCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    video.srcObject = stream;
+    return new Promise(r => video.onloadedmetadata = r);
+  } catch (e) {
+    info.textContent = "Error cámara: " + e.message;
+  }
+}
+
+function createParticle(x, y) {
+  const p = document.createElement('div');
+  p.className = 'particle';
+  p.style.left = x + 'px';
+  p.style.top = y + 'px';
+  document.body.appendChild(p);
+  setTimeout(() => {
+    p.style.transition = 'all 2.8s ease-out';
+    p.style.opacity = 0.9;
+    p.style.transform = `translate(${Math.random()*140-70}px, ${Math.random()*-200-70}px) scale(${1.5 + Math.random()*2})`;
+  }, 50);
+  setTimeout(() => p.remove(), 3500);
+}
+
+function drawHeartPuntos(x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  
+  const time = Date.now() * 0.003;
+  const pulse = Math.sin(time * 4.5) * 0.03 + Math.sin(time * 1.8) * 0.02;
+  
+  const numPuntos = 3500; // muchos puntitos pequeños para mejor forma
+  const baseRadius = 220;
+  
+  ctx.globalCompositeOperation = 'lighter';
+  
+  for (let i = 0; i < numPuntos; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const r = Math.random() * baseRadius * 0.85 + Math.random() * baseRadius * 0.15; // distribución más uniforme
+    
+    const hx = 16 * Math.pow(Math.sin(angle), 3);
+    const hy = -(13 * Math.cos(angle) - 5 * Math.cos(2 * angle) - 2 * Math.cos(3 * angle) - Math.cos(4 * angle));
+    
+    const px = hx * (r / 16) * 0.9 + (Math.random() - 0.5) * 2;
+    const py = hy * (r / 16) * 0.9 + (Math.random() - 0.5) * 2 + pulse * 20;
+    
+    if (Math.hypot(hx, hy) < 1.08) { // límite estricto para forma perfecta
+      const color = pinks[Math.floor(Math.random() * pinks.length)];
+      const alpha = 0.6 + Math.random() * 0.4;
+      const dotSize = 1.2 + Math.random() * 2.2 + pulse * 3; // puntitos pequeños
+      
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(px, py, dotSize, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // glow suave
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.beginPath();
+      ctx.arc(px, py, dotSize * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  
+  ctx.globalCompositeOperation = 'source-over';
+  
+  // brillo central
+  const grad = ctx.createRadialGradient(0, -40, 0, 0, -40, 170);
+  grad.addColorStop(0, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(0.5, 'rgba(255,105,180,0.35)');
+  grad.addColorStop(1, 'rgba(255,20,147,0)');
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 0.75 + Math.sin(time * 2.8) * 0.25;
+  ctx.beginPath();
+  ctx.arc(0, -40, 150 + pulse * 50, 0, Math.PI * 2);
+  ctx.fill();
+  
+  ctx.restore();
+}
+
+async function detect() {
+  if (!model) return;
+  
+  frameSkip = (frameSkip + 1) % 2;
+  if (frameSkip !== 0) {
+    requestAnimationFrame(detect);
+    return;
+  }
+  
+  const predictions = await model.estimateHands(video);
+  
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = 'rgba(0,0,10,0.2)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  const cw = canvas.width;
+  const ch = canvas.height;
+  const centerX = cw / 2;
+  const centerY = ch / 2 - 50;
+  
+  drawHeartPuntos(centerX, centerY, size);
+  
+  if (predictions.length > 0) {
+    const hand = predictions[0];
+    const landmarks = hand.landmarks;
+    
+    const thumb = landmarks[4];
+    const index = landmarks[8];
+    
+    const distance = Math.hypot(thumb[0] - index[0], thumb[1] - index[1]);
+    
+    if (prevDistance !== null) {
+      let openness = (distance - 30) / 150;
+      openness = Math.max(0.1, Math.min(1.6, openness));
+      targetSize = 0.6 + openness * 2.8;
+      
+      if (openness > 1.1 && Math.random() < 0.4) {
+        const midX = (thumb[0] + index[0]) / 2 * (cw / video.videoWidth);
+        const midY = (thumb[1] + index[1]) / 2 * (ch / video.videoHeight);
+        createParticle(midX, midY);
+      }
+    }
+    
+    prevDistance = distance;
+  }
+  
+  size += (targetSize - size) * 0.18;
+
+  // CONTROL DE VOLUMEN DEL LATIDO
+  if (audio && audio.readyState >= 2) {
+    const vol = Math.max(0.05, Math.min(1, (size - 0.5) / 2.5));
+    audio.volume = vol;
+  }
+  
+  let msg = size > 2.5 ? "¡Corazón gigante de puntitos! 💖✨" :
+            size < 1.0 ? "Abre más la mano... 🌸" :
+            "¡Qué bonito late! 💗";
+  info.textContent = msg;
+  
+  requestAnimationFrame(detect);
+}
+
+async function main() {
+  info.textContent = "Abriendo cámara... 💕";
+  await setupCamera();
+  await video.play();
+  
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  
+  info.textContent = "Cargando puntitos... 🌷";
+  model = await handpose.load({ detectionConfidence: 0.7 });
+  
+  info.textContent = "¡Listo! Toca la pantalla para sonido y mueve tu mano ✋💞";
+  
+  // Activar sonido al tocar (importante en móviles)
+  document.body.addEventListener('touchstart', () => {
+    audio.play().catch(e => console.log("Toca otra vez si no suena", e));
+  }, { once: false });
+  
+  detect();
+}
+
+main().catch(err => {
+  info.textContent = "¡Ups! " + err.message;
+  console.error(err);
+});
+
+window.addEventListener('resize', () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+</script>
+
+</body>
+</html>
